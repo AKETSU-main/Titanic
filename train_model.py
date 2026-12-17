@@ -1,6 +1,6 @@
 import pandas as pd
 
-from sklearn.ensemble import ExtraTreesClassifier, RandomForestClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import StratifiedKFold, cross_val_score, train_test_split
 
@@ -34,12 +34,23 @@ def prepare_data(data, age_median=None, fare_median=None, embarked_mode=None):
 
     data['FamilySize'] = data['SibSp'] + data['Parch'] + 1
     data['IsAlone'] = (data['FamilySize'] == 1).astype(int)
+    data['CabinLetter'] = data['Cabin'].fillna('Unknown').str[0]
+    data['FareLog'] = data['Fare'].pow(0.5)
+    data['AgeGroup'] = pd.cut(
+        data['Age'],
+        bins=[-1, 12, 18, 35, 60, 100],
+        labels=['Child', 'Teen', 'Young', 'Adult', 'Old']
+    )
 
     # Удаляем текстовые столбцы, которые модель не должна использовать как есть.
     data = data.drop(columns=['PassengerId', 'Name', 'Ticket', 'Cabin'])
 
     # Превращаем категории в числа с помощью отдельных колонок 0 и 1.
-    data = pd.get_dummies(data, columns=['Sex', 'Embarked', 'Title'], dtype=int)
+    data = pd.get_dummies(
+        data,
+        columns=['Sex', 'Embarked', 'Title', 'CabinLetter', 'AgeGroup'],
+        dtype=int
+    )
 
     return data
 
@@ -70,44 +81,23 @@ X_train, X_val, y_train, y_val = train_test_split(
     stratify=y
 )
 
-# Сравним два простых и понятных ансамбля.
-models = {
-    'RandomForest': RandomForestClassifier(
-        n_estimators=500,
-        max_depth=7,
-        min_samples_leaf=2,
-        max_features='sqrt',
-        random_state=42,
-        n_jobs=-1
-    ),
-    'ExtraTrees': ExtraTreesClassifier(
-        n_estimators=500,
-        max_depth=8,
-        min_samples_leaf=2,
-        max_features='sqrt',
-        random_state=42,
-        n_jobs=-1
-    )
-}
+# Используем случайный лес с небольшими деревьями.
+model = RandomForestClassifier(
+    n_estimators=500,
+    max_depth=7,
+    min_samples_leaf=2,
+    max_features='sqrt',
+    random_state=42,
+    n_jobs=-1
+)
 
 print('Результаты проверки моделей:')
-best_name = None
-best_score = -1
 cross_validation = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-
-for name, model in models.items():
-    scores = cross_val_score(model, X, y, cv=cross_validation, scoring='accuracy')
-    mean_score = scores.mean()
-    print(f'{name}: средняя точность на 5 проверках = {mean_score:.2%}')
-
-    if mean_score > best_score:
-        best_score = mean_score
-        best_name = name
-
-print(f'\nЛучшая модель по проверке: {best_name}')
+scores = cross_val_score(model, X, y, cv=cross_validation, scoring='accuracy')
+print(f'RandomForest: средняя точность на 5 проверках = {scores.mean():.2%}')
 
 # Проверяем лучшую модель ещё раз на отдельной части данных.
-best_model = models[best_name]
+best_model = model
 best_model.fit(X_train, y_train)
 validation_predictions = best_model.predict(X_val)
 print(f'Точность на отдельной проверке: {accuracy_score(y_val, validation_predictions):.2%}')
